@@ -1,0 +1,165 @@
+Metadata-Version: 2.4
+Name: finance-rl
+Version: 0.1.0
+Summary: Risk-aware RL trading system with a DQN agent
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: numpy>=1.26.0
+Requires-Dist: pandas>=2.2.0
+Requires-Dist: torch>=2.2.0
+Requires-Dist: gymnasium>=0.29.0
+Requires-Dist: tqdm>=4.66.0
+Requires-Dist: matplotlib>=3.8.0
+Requires-Dist: yfinance>=0.2.48
+Requires-Dist: stable-baselines3>=2.4.0
+Requires-Dist: sb3-contrib>=2.4.0
+
+# FinanceRL: Regime-Aware RL Trading System
+
+This project implements an end-to-end reinforcement learning trading pipeline:
+
+- A realistic market simulator with frictions (fees, spread, slippage)
+- Hard risk manager with exposure limits, stop-loss, and capital floor protection
+- State observations with price history, technical indicators, and portfolio state
+- A 5-action trading policy: strong buy, buy, hold, sell, strong sell
+- Reward shaping that balances return, drawdown, and trading cost
+- PPO as the default RL backbone
+- SAC support with continuous position sizing
+- LSTM + PPO hybrid support for temporal memory
+- Optional DQN baseline and regime-specialist routing
+- Strategy benchmarking dashboard (agent vs MA crossover, RSI, buy-and-hold)
+
+## Project layout
+
+- `src/finance_rl/data/market.py` Yahoo Finance / CSV OHLCV loaders
+- `src/finance_rl/data/synthetic.py` synthetic OHLCV generator (optional)
+- `src/finance_rl/env/indicators.py` RSI, MACD, moving averages, volatility, volume features
+- `src/finance_rl/env/trading_env.py` RL trading environment
+- `src/finance_rl/env/continuous_trading_env.py` continuous-action environment for SAC
+- `src/finance_rl/agent/dqn.py` DQN implementation
+- `src/finance_rl/agent/replay_buffer.py` replay buffer
+- `src/finance_rl/strategy/benchmarks.py` MA crossover / RSI / buy-and-hold benchmarks
+- `src/finance_rl/metrics.py` Sharpe and drawdown metrics
+- `src/finance_rl/rl/policies.py` unified model loading for DQN/PPO/SAC/LSTM+PPO
+- `src/finance_rl/strategy/regime.py` regime detection
+- `src/finance_rl/strategy/policy_router.py` adaptive policy routing
+- `train.py` training entry point
+- `evaluate.py` benchmarking + metrics dashboard entry point
+
+## Install
+
+```powershell
+py -m pip install -U pip
+py -m pip install -e .
+```
+
+## Train
+
+```powershell
+py train.py --model-type ppo --symbol NVDA --start 2018-01-01 --timesteps 250000 --seed 42
+```
+
+Train SAC (continuous action sizing):
+
+```powershell
+py train.py --model-type sac --symbol NVDA --timesteps 300000
+```
+
+Train LSTM + PPO hybrid:
+
+```powershell
+py train.py --model-type lstm_ppo --symbol NVDA --timesteps 300000
+```
+
+Train legacy DQN baseline:
+
+```powershell
+py train.py --model-type dqn --symbol NVDA --episodes 120
+```
+
+Train with hard risk constraints:
+
+```powershell
+py train.py --symbol NVDA --max-exposure 0.8 --stop-loss-dd 0.18 --capital-floor 0.8
+```
+
+Train regime specialists and save routing metadata (DQN only):
+
+```powershell
+py train.py --model-type dqn --symbol NVDA --train-regime-specialists --specialist-episodes 80 --router-meta-out models/regime_router.json
+```
+
+Optional: train from a local CSV file with columns `open,high,low,close,volume`.
+
+```powershell
+py train.py --csv data/nvda_ohlcv.csv --episodes 120 --seed 42
+```
+
+Outputs:
+
+- `models/agent_model` (format depends on model type)
+- `plots/training_curve.png`
+
+## Evaluate
+
+```powershell
+py evaluate.py --model-type ppo --model models/agent_model --symbol NVDA --start 2018-01-01
+```
+
+This runs strategy benchmarking and generates a dashboard comparing:
+
+- agent strategy
+- moving average crossover
+- RSI strategy
+- buy-and-hold
+
+Example with SAC model:
+
+```powershell
+py evaluate.py --model-type sac --model models/agent_model --symbol NVDA --start 2018-01-01
+```
+
+Output:
+
+- `plots/metrics_dashboard.png` (equity curve + drawdown curve)
+- `plots/benchmark_metrics.csv` (includes Sharpe ratio)
+
+## Environment state vector
+
+At each step the agent receives:
+
+1. Recent normalized close-price history (window)
+2. Technical indicators:
+   - RSI
+   - MACD and MACD signal
+   - Fast/slow moving averages
+   - Rolling volatility
+   - Volume z-score
+3. Portfolio/account features:
+   - Cash ratio
+   - Position ratio
+   - Portfolio return vs initial capital
+   - Unrealized PnL ratio
+   - Current drawdown
+
+## Reward design
+
+Reward per step:
+
+$$
+r_t = \log\left(\frac{V_t}{V_{t-1}}\right) - \lambda_{dd}\,DD_t - \lambda_{cost}\,C_t
+$$
+
+Where:
+
+- $V_t$ is portfolio value
+- $DD_t$ is running drawdown ratio
+- $C_t$ is fee ratio from the trade
+
+This encourages stable and cost-aware profitability rather than raw return chasing.
+
+## Notes
+
+- Real NVDA market data from Yahoo Finance is used by default.
+- You can also load data from CSV if it includes `open,high,low,close,volume`.
+- This is a research/training framework, not financial advice.

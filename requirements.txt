@@ -1,0 +1,9 @@
+numpy>=1.26.0
+pandas>=2.2.0
+torch>=2.2.0
+gymnasium>=0.29.0
+tqdm>=4.66.0
+matplotlib>=3.8.0
+yfinance>=0.2.48
+stable-baselines3>=2.4.0
+sb3-contrib>=2.4.0
